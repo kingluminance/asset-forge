@@ -48,6 +48,24 @@ export const pollinationsProvider: ImageProvider = async (prompt) => {
   return `data:${type};base64,${Buffer.concat(chunks).toString('base64')}`;
 };
 
+// Nano Banana 2. 이미지 생성 모델은 무료 등급 하루 한도가 0일 수 있고, 그때는 429가 그대로 실패로 나간다(목으로 숨기지 않는다)
+const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image';
+
+export const geminiProvider = (apiKey: string): ImageProvider => async (prompt) => {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' }, // 키는 헤더로만: URL은 프록시·로그에 남는다
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['IMAGE'] } }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`gemini responded ${res.status}`);
+  type Part = { inlineData?: { mimeType?: string; data?: string } };
+  const parts = ((await res.json()) as { candidates?: { content?: { parts?: Part[] } }[] }).candidates?.[0]?.content?.parts ?? [];
+  const image = parts.find((part) => part.inlineData?.data)?.inlineData;
+  if (!image?.data || !image.mimeType?.startsWith('image/')) throw new Error('gemini response has no image'); // 안전 차단·텍스트만 응답
+  return `data:${image.mimeType};base64,${image.data}`;
+};
+
 export const withFallback = (primary: ImageProvider, fallback: ImageProvider): ImageProvider => async (prompt) => {
   try {
     return await primary(prompt);
@@ -59,6 +77,7 @@ export const withFallback = (primary: ImageProvider, fallback: ImageProvider): I
 
 export const providerFromEnv = (env: Record<string, string | undefined>): ImageProvider => {
   if (env.AI_PROVIDER === 'pollinations') return withFallback(pollinationsProvider, mockProvider);
+  if (env.AI_PROVIDER === 'gemini' && env.AI_API_KEY) return geminiProvider(env.AI_API_KEY); // 키가 있으면 실패를 숨기지 않는다(유료·한도 문제는 드러나야 한다)
   return env.AI_PROVIDER === 'openai' && env.AI_API_KEY ? openaiProvider(env.AI_API_KEY) : mockProvider;
 };
 

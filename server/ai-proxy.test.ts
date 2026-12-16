@@ -175,6 +175,23 @@ describe('공급자', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })));
     await expect(providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })('sword')).rejects.toThrow();
   });
+
+  it.each<[string, () => Response]>([
+    ['이미지 없이 텍스트만', () => geminiResponse([{ text: 'I cannot draw that.' }])],
+    ['candidates 없음(안전 차단)', () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } })],
+    ['이미지가 아닌 inlineData', () => geminiResponse([{ inlineData: { mimeType: 'text/plain', data: 'QUJD' } }])],
+  ])('AI_PROVIDER=gemini 공급자는 %s 응답이면 reject한다', async (_name, respond) => {
+    vi.stubGlobal('fetch', vi.fn(async () => respond()));
+    await expect(providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })('sword')).rejects.toThrow();
+  });
+
+  it('AI_PROVIDER=gemini 공급자도 fetch에 제한 시간용 AbortSignal을 넘긴다', async () => {
+    const fetchSpy = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      geminiResponse([{ inlineData: { mimeType: 'image/png', data: 'QUJD' } }]));
+    vi.stubGlobal('fetch', fetchSpy);
+    await providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })('sword');
+    expect(fetchSpy.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+  });
 });
 
 describe('무료 공급자와 목 대체', () => {
