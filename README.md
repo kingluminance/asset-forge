@@ -4,6 +4,8 @@
 
 ![데모](docs/demo.gif)
 
+데모 GIF의 텍스처는 무료 공급자(pollinations.ai)가 실제로 생성한 이미지다(목 SVG가 아니다).
+
 데모: https://asset-forge-rose.vercel.app (협업은 "협업 방 만들기"를 누르고 "링크 복사"로 주소를 공유한다. 같은 주소를 연 사람끼리 문서를 함께 편집한다)
 
 서버는 Render 무료 플랜이라 15분간 요청이 없으면 잠든다. 첫 생성·협업 연결은 수십 초 걸릴 수 있다.
@@ -14,6 +16,7 @@
 - **E2 실시간 프리뷰**: 캔버스 수정이 Three.js 3D 프리뷰 텍스처에 바로 반영된다.
 - **E3 협업**: 같은 방(`?room=`)의 두 탭이 Yjs로 같은 문서를 동시에 편집한다.
 - **E4 AI 생성**: 프롬프트로 만든 이미지가 캔버스 중앙에 레이어로 추가되고 바로 선택된다.
+  서버 공급자는 `AI_PROVIDER`로 고른다: 무료 `pollinations`(기본) / `gemini`(Nano Banana 2, 키 필요) / `openai`(키 필요).
   공개 데모는 무료 API(pollinations.ai)를 쓰며 IP당 45초에 1장 한도가 있어, 한도·장애 시 프롬프트 글자가 적힌 목 이미지로 대체된다.
   **프롬프트는 이미지 생성을 위해 해당 제3자 API로 전송된다.**
 
@@ -60,17 +63,19 @@ Yjs로 바꿀 때 canvas·preview 코드는 한 줄도 바뀌지 않았다(PR #8
 | 위치 | 변수 | 기본값 | 설명 |
 |---|---|---|---|
 | 서버 | `PORT` | `8787` | 리슨 포트 |
-| 서버 | `AI_PROVIDER` | (없음) | `pollinations`: 키 없는 무료 API(실패 시 목으로 대체) / `openai`: `AI_API_KEY` 필요 / 그 외·미설정: 목 |
-| 서버 | `AI_API_KEY` | (없음) | `openai`일 때만 필요. 서버 전용. `server/.env`(`server/.env.example`을 복사) 또는 호스트 환경변수 |
+| 서버 | `AI_PROVIDER` | (없음) | `pollinations`: 키 없는 무료 API(실패 시 목으로 대체) / `gemini`: Gemini 이미지 모델(`gemini-3.1-flash-image`, Nano Banana 2)로 생성, `AI_API_KEY` 필요 / `openai`: `AI_API_KEY` 필요 / 그 외·미설정: 목 |
+| 서버 | `AI_API_KEY` | (없음) | `gemini`·`openai`일 때만 필요. 서버 전용. `server/.env`(`server/.env.example`을 복사) 또는 호스트 환경변수 |
 | 서버 | `RATE_LIMIT_PER_MIN` | `10` | IP당 분당 생성 요청 수 |
 | 프론트 | `VITE_SERVER_URL` | `http://localhost:8787` | 빌드 시 읽는 서버 주소 |
 
 로컬 기본은 목 공급자(SVG 이미지)다. 공개 데모(Render)는 `render.yaml`에서 `AI_PROVIDER=pollinations`로 둔다.
+키가 있는 공급자(`gemini`·`openai`)는 실패를 목으로 대체하지 않는다. 한도·키 문제가 502와 서버 로그에 그대로 드러난다.
+`gemini`는 키를 `x-goog-api-key` 헤더로만 보내고 URL·로그에는 남기지 않는다.
 
 ## 배포 (사람이 할 일)
 
 1. Render에 레포 연결 (`render.yaml` 자동 인식)
-2. (선택) `AI_PROVIDER`는 `render.yaml`이 관리한다. 공급자를 바꾸려면 `render.yaml`을 고치고, `AI_API_KEY`만 Render 대시보드에서 입력
+2. (선택) `AI_PROVIDER`는 `render.yaml`이 관리한다. 공급자를 `gemini`로 바꾸려면 `render.yaml`의 값을 `gemini`로 고치고, `AI_API_KEY`에 Gemini API 키를 Render 대시보드에서 입력한다(`openai`도 같은 방식)
 3. Vercel에 레포 연결, 환경변수 `VITE_SERVER_URL`에 Render 서비스의 https 주소 입력(끝에 `/` 없이)
 4. 배포
 
@@ -120,12 +125,13 @@ W-02∥W-03, W-05∥W-06은 worktree를 나눠 병렬로 진행했다.
 | W-11 데모 다듬기 | #14 | 생성 대기 표시·Enter 제출, 한국어 에러 문구, 협업 방 만들기·링크 복사 |
 | W-10 무료 이미지 공급자 | #15 | 키 없는 무료 이미지 공급자와 목 대체 |
 
-현재 테스트는 Vitest 73개, Playwright E2E 14개다. 구현 약 680줄, 테스트 약 1,010줄.
+현재 테스트는 Vitest 80개, Playwright E2E 14개다. 구현 약 680줄, 테스트 약 1,010줄.
 
 ## 알려진 한계
 
 - 서버 문서는 인메모리다. 탭이 모두 닫히면 사라진다.
 - 실제 OpenAI 경로는 키가 없어 fetch 스텁 단위 테스트로만 검증했다.
+- 실제 Gemini 경로도 같은 이유로 fetch 스텁 단위 테스트로만 검증했다. Gemini의 이미지 모델은 무료 등급 하루 한도가 0일 수 있고(429 `Free Tier`), 그때는 유료 등급으로 올린 키가 필요하다.
 - 무료 API는 워터마크가 들어가고 품질·가용성이 일정하지 않다(직접 호출 4회 중 1회 503).
 - 레이트 리밋은 remoteAddress 기준이라 프록시 뒤에서는 공용 한도가 된다.
 - 생성 이미지는 data URL로 Yjs 문서에 들어가므로 큰 이미지에 부적합하다.
