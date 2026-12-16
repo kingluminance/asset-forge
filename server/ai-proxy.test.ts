@@ -146,6 +146,35 @@ describe('공급자', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'bad key' }, { status: 401 })));
     await expect(openaiProvider('test-key')('sword')).rejects.toThrow();
   });
+
+  const geminiResponse = (parts: object[]) => Response.json({ candidates: [{ content: { parts } }] });
+
+  it('providerFromEnv는 AI_PROVIDER=gemini와 키가 둘 다 있을 때만 실제 공급자를 쓴다', () => {
+    expect(providerFromEnv({ AI_PROVIDER: 'gemini' })).toBe(mockProvider);
+    expect(providerFromEnv({ AI_API_KEY: 'test-key' })).toBe(mockProvider);
+    expect(providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })).not.toBe(mockProvider);
+  });
+
+  it('AI_PROVIDER=gemini 공급자는 프롬프트를 Gemini 이미지 모델로 보내고 받은 이미지를 그대로 쓴다', async () => {
+    const fetchSpy = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      geminiResponse([{ text: 'Here is your texture.' }, { inlineData: { mimeType: 'image/png', data: 'QUJD' } }]));
+    vi.stubGlobal('fetch', fetchSpy);
+    expect(await providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })('rusty sword')).toBe('data:image/png;base64,QUJD');
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toContain('generativelanguage.googleapis.com/v1beta/models/');
+    expect(String(url)).toContain(':generateContent');
+    expect(String(url)).not.toContain('test-key'); // 키는 URL이 아니라 헤더로만 보낸다(로그·프록시에 남지 않게)
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('test-key');
+    const body = JSON.parse(String(init?.body)) as { contents: { parts: { text: string }[] }[]; generationConfig: { responseModalities: string[] } };
+    expect(body.contents[0].parts[0].text).toBe('rusty sword');
+    expect(body.generationConfig.responseModalities).toEqual(['IMAGE']);
+  });
+
+  it('AI_PROVIDER=gemini 공급자는 실패를 목 이미지로 숨기지 않고 그대로 알린다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })));
+    await expect(providerFromEnv({ AI_PROVIDER: 'gemini', AI_API_KEY: 'test-key' })('sword')).rejects.toThrow();
+  });
 });
 
 describe('무료 공급자와 목 대체', () => {
